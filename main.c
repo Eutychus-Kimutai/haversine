@@ -5,6 +5,7 @@
 
 #include "cluster.h"
 #include "generatejson.h"
+#include "parser/parser.h"
 
 int main(int argc, char **argv) {
     int pair_count = 100;
@@ -39,6 +40,19 @@ int main(int argc, char **argv) {
         init_cluster(&manager, 4, 0.5, seed); // Initialize with 4 clusters and 50% same-cluster probability
         run_cluster_test(&manager, pair_count, seed);
         return 0;
+    } else if (strcmp(sampleType, "parser_test") == 0) {
+        ClusterManager manager;
+        init_cluster(&manager, 4, 0.5, seed); // Initialize with 4 clusters and 50% same-cluster probability
+        char *buffer = read_json_file("cluster_pairs.json");
+        size_t count = 0;
+        Pair *pairs = parse_pairs(buffer, &count);
+        printf("Parsed pairs from JSON:\n");
+        for (size_t i = 0; i < count; i++) {
+            printf("Pair %zu: pointA (%f, %f), pointB (%f %f)\n", i, pairs[i].x0, pairs[i].y0, pairs[i].x1, pairs[i].y1);
+        }
+        free(buffer); // Free the buffer after reading
+
+        free(pairs);
     } else {
         printf("Unknown sample type: %s\n", sampleType);
         return 1;

@@ -35,6 +35,11 @@ JSON goes to stdout, summary statistics to stderr, so `>` captures clean data:
     ]
     }
 
+In addition, each mode writes the same `{"pairs":[...]}` structure to a file:
+
+- `uniform` → `uniform_pairs.json`
+- `cluster` → `cluster_pairs.json`
+
 Output is deterministic for a given seed.
 
 ## Layout

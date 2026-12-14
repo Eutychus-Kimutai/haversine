@@ -8,15 +8,54 @@
 #include "headers.h"
 #include "uniform.h"
 
+static int write_json_to_file(const cJSON *node, const char *path) {
+    FILE *fp = fopen(path, "w");
+    if (fp == NULL) {
+        fprintf(stderr, "failed to open %s for writing\n", path);
+        return -1;
+    }
+
+    char *json_string = cJSON_PrintUnformatted(node);
+    if (json_string == NULL) {
+        fprintf(stderr, "failed to print JSON to string\n");
+        fclose(fp);
+        return -1;
+    }
+
+    int rc = 0;
+    if (fprintf(fp, "%s\n", json_string) < 0) {
+        fprintf(stderr, "failed to write JSON to %s\n", path);
+        rc = -1;
+    }
+
+    cJSON_free(json_string);
+    fclose(fp);
+    return rc;
+}
+
 void generate_json(int pair_count, uint32_t seed) {
     if (pair_count <= 0) {
         fprintf(stderr, "generate_json: pair_count must be positive\n");
         return;
     }
 
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) {
+        fprintf(stderr, "generate_json: failed to create JSON object\n");
+        return;
+    }
+
     cJSON *json_array = cJSON_CreateArray();
     if (json_array == NULL) {
         fprintf(stderr, "generate_json: failed to create JSON array\n");
+        cJSON_Delete(root);
+        return;
+    }
+
+    if (!cJSON_AddItemToObject(root, "pairs", json_array)) {
+        fprintf(stderr, "generate_json: failed to attach pairs array\n");
+        cJSON_Delete(json_array);
+        cJSON_Delete(root);
         return;
     }
 
@@ -84,17 +123,40 @@ void generate_json(int pair_count, uint32_t seed) {
             "mean=%.6f min=%.6f max=%.6f\n",
             (unsigned)seed, pair_count, EARTH_RADIUS_KM, mean, min_distance, max_distance);
 
-    cJSON_Delete(json_array);
+    // {"pairs":[{"x0":x0,"y0":y0,"x1":x1,"y1":y1},...]}
+    write_json_to_file(root, "uniform_pairs.json");
+
+    cJSON_Delete(root);
     return;
 
 fail:
     fprintf(stderr, "generate_json: failed while building JSON\n");
-    cJSON_Delete(json_array);
+    cJSON_Delete(root);
 }
 
 void gen_cluster_json(const ClusterManager *manager, int pair_count, uint32_t seed) {
     if (manager == NULL || pair_count <= 0) {
         fprintf(stderr, "gen_cluster_json: invalid arguments\n");
+        return;
+    }
+
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) {
+        fprintf(stderr, "gen_cluster_json: failed to create JSON object\n");
+        return;
+    }
+
+    cJSON *json_array = cJSON_CreateArray();
+    if (json_array == NULL) {
+        fprintf(stderr, "gen_cluster_json: failed to create JSON array\n");
+        cJSON_Delete(root);
+        return;
+    }
+
+    if (!cJSON_AddItemToObject(root, "pairs", json_array)) {
+        fprintf(stderr, "gen_cluster_json: failed to attach pairs array\n");
+        cJSON_Delete(json_array);
+        cJSON_Delete(root);
         return;
     }
 
@@ -108,12 +170,6 @@ void gen_cluster_json(const ClusterManager *manager, int pair_count, uint32_t se
     int valid_count = 0;
     // double same_count = 0;
     // double cross_count = 0;
-
-    cJSON *json_array = cJSON_CreateArray();
-    if (json_array == NULL) {
-        fprintf(stderr, "gen_cluster_json: failed to create JSON array\n");
-        return;
-    }
 
     for (int i = 0; i < pair_count; i++) {
         Pair pair;
@@ -168,9 +224,14 @@ void gen_cluster_json(const ClusterManager *manager, int pair_count, uint32_t se
     fprintf(stderr, "seed=%u pairs=%d sampling=cluster radius=%.1f mean=%.6f min=%.6f max=%.6f\n", (unsigned)seed, pair_count,
             EARTH_RADIUS_KM, mean, min_distance, max_distance);
 
-    cJSON_Delete(json_array);
+    // dump the json to a file named "cluster_pairs.json"
+    // the format is {"pairs":[{"x0":x0,"y0":y0,"x1":x1,"y1":y1},...]}
+    write_json_to_file(root, "cluster_pairs.json");
+
+    cJSON_Delete(root);
     return;
+
 fail:
     fprintf(stderr, "gen_cluster_json: failed while building JSON\n");
-    cJSON_Delete(json_array);
+    cJSON_Delete(root);
 }

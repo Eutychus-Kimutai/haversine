@@ -6,6 +6,7 @@
 #include "cluster.h"
 #include "generatejson.h"
 #include "parser/parser.h"
+#include "profiler/profile.h"
 
 int main(int argc, char **argv) {
     int pair_count = 100;
@@ -53,6 +54,25 @@ int main(int argc, char **argv) {
         free(buffer); // Free the buffer after reading
 
         free(pairs);
+    } else if (strcmp(sampleType, "profiler") == 0) {
+        ClusterManager manager;
+        Profiler profiler = {0};
+        init_cluster(&manager, 4, 0.5, seed); // Initialize with 4 clusters and 50% same-cluster probability
+
+        ProfBegin(&profiler, "read_json_file");
+        char *buffer = read_json_file("cluster_pairs.json");
+        ProfEnd(&profiler);
+
+        ProfBegin(&profiler, "parse_pairs");
+        size_t count = 0;
+        Pair *pairs = parse_pairs(buffer, &count);
+        ProfEnd(&profiler);
+
+        ProfPrint(&profiler);
+
+        free(buffer); // Free the buffer after reading
+        free(pairs);
+
     } else {
         printf("Unknown sample type: %s\n", sampleType);
         return 1;

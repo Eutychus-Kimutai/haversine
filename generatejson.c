@@ -224,7 +224,6 @@ void gen_cluster_json(const ClusterManager *manager, int pair_count, uint32_t se
     fprintf(stderr, "seed=%u pairs=%d sampling=cluster radius=%.1f mean=%.6f min=%.6f max=%.6f\n", (unsigned)seed, pair_count,
             EARTH_RADIUS_KM, mean, min_distance, max_distance);
 
-    // dump the json to a file named "cluster_pairs.json"
     // the format is {"pairs":[{"x0":x0,"y0":y0,"x1":x1,"y1":y1},...]}
     write_json_to_file(root, "cluster_pairs.json");
 

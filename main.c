@@ -59,6 +59,10 @@ int main(int argc, char **argv) {
         Profiler profiler = {0};
         init_cluster(&manager, 4, 0.5, seed); // Initialize with 4 clusters and 50% same-cluster probability
 
+        ProfBegin(&profiler, "generate_cluster_json");
+        gen_cluster_json(&manager, pair_count, seed);
+        ProfEnd(&profiler);
+
         ProfBegin(&profiler, "read_json_file");
         char *buffer = read_json_file("cluster_pairs.json");
         ProfEnd(&profiler);

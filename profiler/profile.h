@@ -1,21 +1,19 @@
 #pragma once
 /* =========================================================================
-   profiler.h - flat section profiler built on ReadCPUTimer().
+    Profiler - A simple hierarchical CPU profiler for C/C++.
+    Provides functions to mark the beginning and end of code sections, and collects timing data for each section, including self time, child time, and hit counts.
+    
+    Usage:
+        Profiler P = {0};
+        ProfBegin(&P, "Main");
+        // ... code to profile ...
+        ProfEnd(&P);
+        ProfPrint(&P);
 
-   Usage:
-       Profiler P = {0};
-       ProfBegin(&P, "Read");   ReadFile();   ProfEnd(&P);
-       ProfBegin(&P, "Parse");  Parse();      ProfEnd(&P);
-       ...
-       ProfPrint(&P);
-
-   Rules:
-   - Sections are flat. ProfBegin while a section is already open is an
-     error and is ignored (the open section keeps running).
-   - Names must be string literals or otherwise outlive the profiler.
-   - Percentages are relative to the summed time of all sections.
-   - On this machine ReadCPUTimer() ticks at 1 GHz, so 1 tick = 1 ns.
-   - Compile with -DPROFILER=0 to turn every call into a no-op.
+    Rulea of thumb:
+        - Use ProfBegin and ProfEnd to mark code sections.
+        - Avoid calling ProfEnd without a matching ProfBegin.
+        - Keep the number of anchors and depth within defined limits (PROF_MAX_ANCHORS, PROF_MAX_DEPTH).
    ========================================================================= */
 
 #ifndef PROFILER
@@ -41,65 +39,100 @@ typedef uint32_t u32;
 #endif
 
 #define PROF_MAX_ANCHORS 32
+#define PROF_MAX_DEPTH 32
 
 typedef struct {
     const char *Name;
-    u64 Ticks;
+    u64 SelfTicks; // Time spent in this section, excluding children.
+    u64 ChildTicks; // Time spent in child sections.
     u64 Hits;
+    int ParentId; // Index of parent anchor, or -1 if none.
+    u32 Depth; // 0 for top-level sections, 1 for children, etc.
 } ProfAnchor;
+
+typedef struct {
+    u32 ID;
+    u64 Start;
+    u64 ChildTicks;
+} ProfOpen;
 
 typedef struct {
     ProfAnchor Anchors[PROF_MAX_ANCHORS];
     u32 Count;
-    int Open;
-    u32 OpenId;
-    u64 OpenStart;
-    u64 Total;
+    ProfOpen OpenStack[PROF_MAX_DEPTH];
+    u32 Depth;
+    u32 SkippedDepth; // Depth at which profiling is skipped due to exceeding max depth.
+    u64 RootTicks; // Total ticks for the root section (sum of all top-level sections).
 } Profiler;
 
 #if PROFILER
 
 /* Look up an anchor by name, appending it if it is new.
    Returns its index, or PROF_MAX_ANCHORS if the table is full. */
-static u32 PROF_UNUSED ProfAnchorFor(Profiler *P, const char *Name) {
+static u32 PROF_UNUSED ProfAnchorFor(Profiler *P, const char *Name, int ParentId, u32 Depth) {
     for (u32 i = 0; i < P->Count; i++) {
-        if (strcmp(P->Anchors[i].Name, Name) == 0) return i;
+        if (P->Anchors[i].ParentId == ParentId && strcmp(P->Anchors[i].Name, Name) == 0) return i;
     }
     if (P->Count >= PROF_MAX_ANCHORS) return PROF_MAX_ANCHORS;
+
     u32 i = P->Count++;
     P->Anchors[i].Name = Name;
-    P->Anchors[i].Ticks = 0;
+    P->Anchors[i].SelfTicks = 0;
+    P->Anchors[i].ChildTicks = 0;
     P->Anchors[i].Hits = 0;
+    P->Anchors[i].ParentId = ParentId;
+    P->Anchors[i].Depth = Depth;
     return i;
 }
 
 static void PROF_UNUSED ProfBegin(Profiler *P, const char *Name) {
-    if (P->Open) {
-        fprintf(stderr, "profiler: ProfBegin(\"%s\") while \"%s\" is still open\n",
-                Name, P->Anchors[P->OpenId].Name);
+    if (P->Depth >= PROF_MAX_DEPTH) {
+        P->SkippedDepth += 1;
         return;
     }
-    u32 Id = ProfAnchorFor(P, Name);
-    if (Id >= PROF_MAX_ANCHORS) {
-        fprintf(stderr, "profiler: anchor table full, ignoring \"%s\"\n", Name);
-        return;
+    u32 id = PROF_MAX_ANCHORS;
+     if (P->Depth == 0 ) {
+        id = ProfAnchorFor(P, Name, -1, 0);
+    } else { 
+        u32 Parent = P->OpenStack[P->Depth - 1].ID;
+        if (Parent < PROF_MAX_ANCHORS) {
+        id = ProfAnchorFor(P, Name, (int)Parent, P->Depth);
     }
-    P->OpenId = Id;
-    P->OpenStart = ReadCPUTimer();
-    P->Open = 1;
+    
+}
+    P->OpenStack[P->Depth].ID = id;
+    P->OpenStack[P->Depth].Start = ReadCPUTimer();
+    P->OpenStack[P->Depth].ChildTicks = 0;
+    P->Depth++;
+    
 }
 
 static void PROF_UNUSED ProfEnd(Profiler *P) {
-    if (!P->Open) {
-        fprintf(stderr, "profiler: ProfEnd() with no open section\n");
+    if (P->SkippedDepth > 0) {
+        P->SkippedDepth -= 1;
         return;
     }
-    u64 Delta = ReadCPUTimer() - P->OpenStart;
-    ProfAnchor *A = &P->Anchors[P->OpenId];
-    A->Ticks += Delta;
-    A->Hits++;
-    P->Total += Delta;
-    P->Open = 0;
+    if (P->Depth == 0) {
+        fprintf(stderr, "Profiler error: ProfEnd called without matching ProfBegin\n");
+        return;
+    }
+    // Pop the open section from the stack
+    P->Depth--;
+    ProfOpen *Frame = &P->OpenStack[P->Depth];
+    u64 inclusiveTicks = ReadCPUTimer() - Frame->Start;
+    // if there is a parent frame left on the stack, add the inclusive ticks to its child ticks 
+    if (P->Depth > 0) {
+        P->OpenStack[P->Depth - 1].ChildTicks += inclusiveTicks;
+    } else {
+        P->RootTicks += inclusiveTicks;
+    }
+    if (Frame->ID < PROF_MAX_ANCHORS) {
+        ProfAnchor *A = &P->Anchors[P->OpenStack[P->Depth].ID];
+        A->SelfTicks += inclusiveTicks - P->OpenStack[P->Depth].ChildTicks;
+        A->ChildTicks += P->OpenStack[P->Depth].ChildTicks;
+        A->Hits += 1;
+    }
+
 }
 
 static void PROF_UNUSED ProfReset(Profiler *P) {
@@ -107,18 +140,23 @@ static void PROF_UNUSED ProfReset(Profiler *P) {
 }
 
 static void PROF_UNUSED ProfPrint(const Profiler *P) {
-    if (P->Total == 0) {
+    
+    if (P->RootTicks == 0) {
         printf("No profiler data to print.\n");
         return;
     }
     printf("Profiler Results:\n");
     for (u32 i = 0; i < P->Count; i++) {
         const ProfAnchor *A = &P->Anchors[i];
-        printf("%s: %llu (%.2f%%)\n", A->Name,
-               (unsigned long long)A->Ticks,
-               100.0 * (double)A->Ticks / (double)P->Total);
+        u64 Total = A->SelfTicks + A->ChildTicks;
+        printf("%*s%s: total=%llu self=%llu hits=%llu (%.2f%%)\n",
+               (int)(A->Depth * 2), "", A->Name,
+               (unsigned long long)Total,
+               (unsigned long long)A->SelfTicks,
+               (unsigned long long)A->Hits,
+               100.0 * (double)Total / (double)P->RootTicks);
     }
-    printf("Total: %llu\n", (unsigned long long)P->Total);
+    printf("Total: %llu\n", (unsigned long long)P->RootTicks);
 }
 
 #else

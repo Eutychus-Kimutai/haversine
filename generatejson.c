@@ -1,4 +1,5 @@
 #include "generatejson.h"
+#include "profiler/profile.h"
 
 #include <cJSON.h>
 #include <stdio.h>
@@ -67,7 +68,8 @@ void generate_json(int pair_count, uint32_t seed) {
     double max_distance = 0.0;
 
     printf("{\"pairs\" :[\n");
-
+    Profiler profiler = {0};
+    ProfBegin(&profiler, "loop_generate_json");
     for (int i = 0; i < pair_count; i++) {
         Pair pair;
         generate_uniform_pair(&rng, &pair);
@@ -114,7 +116,8 @@ void generate_json(int pair_count, uint32_t seed) {
         printf("%s", nested_json);
         cJSON_free(nested_json);
     }
-
+    ProfEnd(&profiler);
+    ProfPrint(&profiler);
     printf("\n]\n}\n");
 
     double mean = sum / (double)pair_count;
@@ -218,6 +221,7 @@ void gen_cluster_json(const ClusterManager *manager, int pair_count, uint32_t se
         cJSON_free(nested_json);
         valid_count++;
     }
+
     printf("\n]\n}\n");
 
     double mean = (valid_count > 0) ? (double)sum / valid_count : 0.0;
